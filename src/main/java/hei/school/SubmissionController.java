@@ -32,6 +32,9 @@ public class SubmissionController {
     @Autowired
     private GradeCalculator gradeCalculator;
 
+    @Autowired
+    private SmsNotifier smsNotifier;
+
     @PostMapping("/exercises/{id}/submissions")
     public ResponseEntity<?> submit(@PathVariable long id, @RequestBody Map<String, Object> body) {
         if (body.get("studentId") == null) {
@@ -164,6 +167,7 @@ public class SubmissionController {
         message.setText(text);
         mailSender.send(message);
         System.out.println("Email de note envoyé à " + row.get("email"));
+        smsNotifier.notifyGrade((String) row.get("phone"), title, gradeText);
 
         Map<String, Object> result = new HashMap<>();
         result.put("id", id);
