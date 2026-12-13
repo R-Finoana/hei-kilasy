@@ -49,7 +49,7 @@ public class CsvExport {
                     .append(row.get("title")).append(';')
                     .append(row.get("deadline")).append(';')
                     .append(row.get("submitted_at")).append(';')
-                    .append(Boolean.TRUE.equals(row.get("late")) ? "oui" : "non").append(';')
+                    .append(GradeRules.isLate(deadline, submittedAt) ? "oui" : "non").append(';')
                     .append(note).append('\n');
         }
 
