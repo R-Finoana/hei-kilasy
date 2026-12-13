@@ -35,6 +35,9 @@ public class SubmissionController {
     @Autowired
     private SmsNotifier smsNotifier;
 
+    @Autowired
+    private ExerciseTimingService timingService;
+
     @PostMapping("/exercises/{id}/submissions")
     public ResponseEntity<?> submit(@PathVariable long id, @RequestBody Map<String, Object> body) {
         if (body.get("studentId") == null) {
@@ -64,8 +67,22 @@ public class SubmissionController {
             return ResponseEntity.status(409).body(Map.of("error", "Cet étudiant a déjà soumis cet exercice"));
         }
 
-        LocalDate deadline = ((java.sql.Date) exercises.get(0).get("deadline")).toLocalDate();
+        Map<String, Object> exercise = exercises.get(0);
         LocalDateTime now = gradeCalculator.now();
+        Integer durationMinutes = timingService.durationMinutes(exercise);
+        LocalDateTime startedAt = null;
+        if (durationMinutes != null) {
+            startedAt = timingService.startedAt(id, studentId);
+            if (startedAt == null) {
+                return ResponseEntity.status(422)
+                        .body(Map.of("error", "Vous devez d'abord ouvrir l'exercice"));
+            }
+            if (now.isAfter(timingService.endsAt(startedAt, durationMinutes))) {
+                return ResponseEntity.status(422).body(Map.of("error", "Le délai minuté est dépassé"));
+            }
+        }
+
+        LocalDate deadline = timingService.effectiveDeadline(exercise, startedAt, now);
         int daysLate = gradeCalculator.lateDays(now, deadline);
         boolean late = daysLate > 0;
 
@@ -77,6 +94,7 @@ public class SubmissionController {
         Map<String, Object> result = new HashMap<>();
         result.put("id", submissionId);
         result.put("submittedAt", now);
+        result.put("deadline", deadline);
         result.put("late", late);
         result.put("lateDays", daysLate);
         result.put("message", late ? "Soumission enregistrée, mais en retard" : "Soumission enregistrée");
@@ -86,14 +104,19 @@ public class SubmissionController {
     @GetMapping("/submissions/{id}")
     public ResponseEntity<?> get(@PathVariable long id) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT s.*, e.title, e.deadline, e.max_points FROM submission s JOIN exercise e ON e.id = s.exercise_id WHERE s.id = ?",
+                "SELECT s.*, e.title, e.deadline, e.duration_minutes, e.max_points, es.started_at "
+                        + "FROM submission s JOIN exercise e ON e.id = s.exercise_id "
+                        + "LEFT JOIN exercise_start es ON es.exercise_id = e.id AND es.student_id = s.student_id "
+                        + "WHERE s.id = ?",
                 id);
         if (rows.isEmpty()) {
             return ResponseEntity.status(404).body(Map.of("error", "Soumission introuvable"));
         }
         Map<String, Object> row = rows.get(0);
-        LocalDate deadline = ((java.sql.Date) row.get("deadline")).toLocalDate();
         LocalDateTime submittedAt = ((Timestamp) row.get("submitted_at")).toLocalDateTime();
+        Timestamp startedValue = (Timestamp) row.get("started_at");
+        LocalDateTime startedAt = startedValue == null ? null : startedValue.toLocalDateTime();
+        LocalDate deadline = timingService.effectiveDeadline(row, startedAt, submittedAt);
         int daysLate = gradeCalculator.lateDays(submittedAt, deadline);
 
         Map<String, Object> result = new HashMap<>();
@@ -103,6 +126,12 @@ public class SubmissionController {
         result.put("content", row.get("content"));
         result.put("repoUrl", row.get("repo_url"));
         result.put("submittedAt", submittedAt);
+        result.put("deadline", deadline);
+        result.put("durationMinutes", timingService.durationMinutes(row));
+        result.put("startedAt", startedAt);
+        if (startedAt != null) {
+            result.put("usedMinutes", timingService.usedMinutes(startedAt, submittedAt));
+        }
         result.put("late", daysLate > 0);
         result.put("lateDays", daysLate);
         if (row.get("raw_points") != null) {
@@ -124,8 +153,9 @@ public class SubmissionController {
         String feedback = (String) body.get("feedback");
 
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT s.*, e.title, e.deadline, e.max_points, st.full_name, st.email, st.phone "
+                "SELECT s.*, e.title, e.deadline, e.duration_minutes, e.max_points, st.full_name, st.email, st.phone, es.started_at "
                         + "FROM submission s JOIN exercise e ON e.id = s.exercise_id JOIN student st ON st.id = s.student_id "
+                        + "LEFT JOIN exercise_start es ON es.exercise_id = e.id AND es.student_id = s.student_id "
                         + "WHERE s.id = ?",
                 id);
         if (rows.isEmpty()) {
@@ -142,8 +172,10 @@ public class SubmissionController {
 
         BigDecimal raw = BigDecimal.valueOf(points);
         BigDecimal maxPoints = (BigDecimal) row.get("max_points");
-        LocalDate deadline = ((java.sql.Date) row.get("deadline")).toLocalDate();
         LocalDateTime submittedAt = ((Timestamp) row.get("submitted_at")).toLocalDateTime();
+        Timestamp startedValue = (Timestamp) row.get("started_at");
+        LocalDateTime startedAt = startedValue == null ? null : startedValue.toLocalDateTime();
+        LocalDate deadline = timingService.effectiveDeadline(row, startedAt, submittedAt);
         int daysLate = gradeCalculator.lateDays(submittedAt, deadline);
         BigDecimal grade = gradeCalculator.penalizedGrade(raw, maxPoints, submittedAt, deadline);
         String gradeText = grade.toPlainString().replace('.', ',');
@@ -174,6 +206,12 @@ public class SubmissionController {
         result.put("rawPoints", points);
         result.put("maxPoints", max);
         result.put("grade", grade);
+        result.put("deadline", deadline);
+        result.put("durationMinutes", timingService.durationMinutes(row));
+        result.put("startedAt", startedAt);
+        if (startedAt != null) {
+            result.put("usedMinutes", timingService.usedMinutes(startedAt, submittedAt));
+        }
         result.put("late", daysLate > 0);
         result.put("lateDays", daysLate);
         result.put("feedback", feedback);

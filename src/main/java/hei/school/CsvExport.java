@@ -23,18 +23,25 @@ public class CsvExport {
     @Autowired
     private GradeCalculator gradeCalculator;
 
+    @Autowired
+    private ExerciseTimingService timingService;
+
     @GetMapping("/exports/grades.csv")
     public ResponseEntity<String> export() {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT st.reference, st.full_name, st.email, st.cohort, e.title, e.deadline, s.submitted_at, s.raw_points, e.max_points "
+                "SELECT st.reference, st.full_name, st.email, st.cohort, e.title, e.deadline, e.duration_minutes, "
+                        + "es.started_at, s.submitted_at, s.raw_points, e.max_points "
                         + "FROM submission s JOIN student st ON st.id = s.student_id JOIN exercise e ON e.id = s.exercise_id "
-                        + "ORDER BY st.full_name, e.deadline");
+                        + "LEFT JOIN exercise_start es ON es.exercise_id = e.id AND es.student_id = s.student_id "
+                        + "ORDER BY st.full_name, e.deadline NULLS LAST");
 
         StringBuilder csv = new StringBuilder();
         csv.append("reference;etudiant;email;promotion;exercice;echeance;soumis_le;en_retard;note_sur_20;note_brute_sur_20;jours_de_retard\n");
         for (Map<String, Object> row : rows) {
-            LocalDate deadline = ((Date) row.get("deadline")).toLocalDate();
             LocalDateTime submittedAt = ((Timestamp) row.get("submitted_at")).toLocalDateTime();
+            Timestamp startedValue = (Timestamp) row.get("started_at");
+            LocalDateTime startedAt = startedValue == null ? null : startedValue.toLocalDateTime();
+            LocalDate deadline = timingService.effectiveDeadline(row, startedAt, submittedAt);
             int daysLate = gradeCalculator.lateDays(submittedAt, deadline);
             String note = "";
             String rawNote = "";
@@ -49,7 +56,7 @@ public class CsvExport {
                     .append(row.get("email")).append(';')
                     .append(row.get("cohort")).append(';')
                     .append(row.get("title")).append(';')
-                    .append(row.get("deadline")).append(';')
+                    .append(deadline).append(';')
                     .append(row.get("submitted_at")).append(';')
                     .append(daysLate > 0 ? "oui" : "non").append(';')
                     .append(note).append(';')

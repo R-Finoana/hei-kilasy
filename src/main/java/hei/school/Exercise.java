@@ -9,6 +9,7 @@ public class Exercise {
     private String title;
     private String description;
     private double maxPoints;
+    private Integer durationMinutes;
     private LocalDate deadline;
 
     public Long getId() {
@@ -49,6 +50,14 @@ public class Exercise {
 
     public void setMaxPoints(double maxPoints) {
         this.maxPoints = maxPoints;
+    }
+
+    public Integer getDurationMinutes() {
+        return durationMinutes;
+    }
+
+    public void setDurationMinutes(Integer durationMinutes) {
+        this.durationMinutes = durationMinutes;
     }
 
     public LocalDate getDeadline() {
