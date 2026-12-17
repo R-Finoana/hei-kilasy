@@ -30,7 +30,7 @@ public class GradeNotifications {
                     throw e;
                 }
                 log.warn("Notification {} failed for {}: {}",
-                        notifier.getClass().getSimpleName(), event.email(), e.getMessage());
+                        notifier.getClass().getSimpleName(), event.studentName(), e.getMessage());
             }
         }
     }
