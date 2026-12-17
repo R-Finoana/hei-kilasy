@@ -1,14 +1,10 @@
 package hei.school;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,110 +12,72 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-import hei.school.application.ExerciseRepository;
+import hei.school.application.ApplicationException;
+import hei.school.application.ExerciseService;
 
 @RestController
 public class ExerciseController {
 
-    @Autowired
-    private ExerciseRepository exercises;
+    private final ExerciseService service;
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+    public ExerciseController(ExerciseService service) {
+        this.service = service;
+    }
 
     @GetMapping("/exercises")
     public List<Exercise> list() {
-        return exercises.findAll();
+        return service.list();
     }
 
     @GetMapping("/exercises/{id}")
-    public ResponseEntity<?> get(@PathVariable long id) {
-        Optional<Exercise> found = exercises.findById(id);
-        if (found.isEmpty()) {
-            return ResponseEntity.status(404).body(Map.of("error", "Exercice introuvable"));
-        }
-        return ResponseEntity.ok(found.get());
+    public Exercise get(@PathVariable long id) {
+        return service.get(id);
     }
 
     @PostMapping("/exercises")
     public ResponseEntity<?> create(@RequestBody Map<String, Object> body) {
         String title = (String) body.get("title");
-        if (title == null || title.trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Le titre est obligatoire"));
-        }
-        if (body.get("deadline") == null && body.get("durationMinutes") == null) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Il faut une échéance (format AAAA-MM-JJ), une durée en minutes, ou les deux"));
-        }
         LocalDate deadline = null;
         if (body.get("deadline") != null) {
             try {
                 deadline = LocalDate.parse((String) body.get("deadline"));
             } catch (Exception ex) {
-                return ResponseEntity.badRequest().body(Map.of("error", "L'échéance doit être au format AAAA-MM-JJ"));
-            }
-            if (deadline.isBefore(LocalDate.now())) {
-                return ResponseEntity.badRequest().body(Map.of("error", "L'échéance doit être dans le futur"));
+                throw ApplicationException.validation("L'échéance doit être au format AAAA-MM-JJ");
             }
         }
-        Integer durationMinutes = null;
-        if (body.get("durationMinutes") != null) {
-            durationMinutes = ((Number) body.get("durationMinutes")).intValue();
-            if (durationMinutes <= 0) {
-                return ResponseEntity.badRequest().body(Map.of("error", "La durée doit être positive"));
-            }
-        }
-        double maxPoints = 20;
-        if (body.get("maxPoints") != null) {
-            maxPoints = ((Number) body.get("maxPoints")).doubleValue();
-        }
-        if (maxPoints <= 0) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Le barème doit être positif"));
-        }
-        // TODO: get the logged-in teacher once authentication exists
-        long teacherId = 1;
-        if (body.get("teacherId") != null) {
-            teacherId = ((Number) body.get("teacherId")).longValue();
-        }
+        Integer durationMinutes = body.get("durationMinutes") == null ? null
+                : ((Number) body.get("durationMinutes")).intValue();
+        double maxPoints = body.get("maxPoints") == null ? 20
+                : ((Number) body.get("maxPoints")).doubleValue();
+        long teacherId = body.get("teacherId") == null ? 1
+                : ((Number) body.get("teacherId")).longValue();
 
-        long id = exercises.create(teacherId, title, (String) body.get("description"), maxPoints, deadline, durationMinutes);
+        ExerciseService.CreatedExercise created = service.create(new ExerciseService.CreateExerciseCommand(
+                teacherId, title, (String) body.get("description"), maxPoints, deadline, durationMinutes));
 
         Map<String, Object> result = new HashMap<>();
-        result.put("id", id);
-        result.put("title", title);
-        result.put("maxPoints", maxPoints);
-        result.put("deadline", deadline);
-        result.put("durationMinutes", durationMinutes);
-        System.out.println("Nouvel exercice créé : " + title + " (id " + id + ")");
+        result.put("id", created.id());
+        result.put("title", created.title());
+        result.put("maxPoints", created.maxPoints());
+        result.put("deadline", created.deadline());
+        result.put("durationMinutes", created.durationMinutes());
         return ResponseEntity.status(201).body(result);
     }
 
     @PostMapping("/exercises/{id}/start")
     public ResponseEntity<?> start(@PathVariable long id, @RequestBody Map<String, Object> body) {
         if (body.get("studentId") == null) {
-            return ResponseEntity.badRequest().body(Map.of("error", "studentId est obligatoire"));
+            throw ApplicationException.validation("studentId est obligatoire");
         }
-        long studentId = ((Number) body.get("studentId")).longValue();
-        Optional<Exercise> found = exercises.findById(id);
-        if (found.isEmpty()) {
-            return ResponseEntity.status(404).body(Map.of("error", "Exercice introuvable"));
-        }
-        if (!found.get().window().isTimed()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Cet exercice n'est pas minuté"));
-        }
-        if (jdbcTemplate.queryForList("SELECT * FROM student WHERE id = ?", studentId).isEmpty()) {
-            return ResponseEntity.status(404).body(Map.of("error", "Étudiant introuvable"));
-        }
-        Optional<LocalDateTime> alreadyStarted = exercises.findStart(id, studentId);
-        LocalDateTime startedAt = alreadyStarted.orElseGet(LocalDateTime::now);
-        if (alreadyStarted.isEmpty()) {
-            exercises.start(id, studentId, startedAt);
-        }
+        ExerciseService.StartedExercise started = service.start(new ExerciseService.StartExerciseCommand(
+                id, ((Number) body.get("studentId")).longValue()));
+
         Map<String, Object> result = new HashMap<>();
-        result.put("exerciseId", id);
-        result.put("studentId", studentId);
-        result.put("startedAt", startedAt);
-        result.put("durationMinutes", found.get().getDurationMinutes());
-        result.put("endsAt", found.get().window().endsAt(startedAt));
-        return ResponseEntity.status(alreadyStarted.isEmpty() ? 201 : 200).body(result);
+        result.put("exerciseId", started.exerciseId());
+        result.put("studentId", started.studentId());
+        result.put("startedAt", started.startedAt());
+        result.put("durationMinutes", started.durationMinutes());
+        result.put("endsAt", started.endsAt());
+        return ResponseEntity.status(started.created() ? 201 : 200).body(result);
     }
 }
