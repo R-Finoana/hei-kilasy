@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 
 import hei.school.application.GradeNotifier;
 import hei.school.application.GradePublished;
+import hei.school.domain.PhoneNumber;
 
 /** Adapter: simulated SMS, written in the logs until the provider is chosen. */
 @Component
@@ -17,7 +18,12 @@ public class SmsLogGradeNotifier implements GradeNotifier {
 
     @Override
     public void send(GradePublished event) {
+        if (event.phone() == null || event.phone().isBlank()) {
+            log.warn("[SMS] aucun numéro enregistré pour {}", event.exerciseTitle());
+            return;
+        }
+        PhoneNumber phone = new PhoneNumber(event.phone());
         log.info("[SMS] {} : Votre note pour « {} » est disponible : {}/20.",
-                event.phone(), event.exerciseTitle(), String.valueOf(event.grade()).replace('.', ','));
+                phone.value(), event.exerciseTitle(), String.valueOf(event.grade()).replace('.', ','));
     }
 }
