@@ -8,15 +8,15 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
-import hei.school.application.StudentRepository;
+import hei.school.application.StudentCatalog;
 
 @RestController
 public class StudentController {
 
-    private final StudentRepository students;
+    private final StudentCatalog students;
     private final GradeReport gradeReport;
 
-    public StudentController(StudentRepository students, GradeReport gradeReport) {
+    public StudentController(StudentCatalog students, GradeReport gradeReport) {
         this.students = students;
         this.gradeReport = gradeReport;
     }

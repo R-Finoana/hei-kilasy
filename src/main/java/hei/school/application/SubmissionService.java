@@ -14,12 +14,12 @@ import hei.school.domain.SubmissionWindow;
 public class SubmissionService {
 
     private final SubmissionRepository submissions;
-    private final ExerciseRepository exercises;
-    private final StudentRepository students;
+    private final ExerciseLookup exercises;
+    private final StudentExistence students;
     private final GradeNotifications gradeNotifications;
 
-    public SubmissionService(SubmissionRepository submissions, ExerciseRepository exercises,
-                             StudentRepository students, GradeNotifications gradeNotifications) {
+    public SubmissionService(SubmissionRepository submissions, ExerciseLookup exercises,
+                             StudentExistence students, GradeNotifications gradeNotifications) {
         this.submissions = submissions;
         this.exercises = exercises;
         this.students = students;

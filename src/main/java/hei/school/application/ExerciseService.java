@@ -13,9 +13,9 @@ import hei.school.Exercise;
 public class ExerciseService {
 
     private final ExerciseRepository exercises;
-    private final StudentRepository students;
+    private final StudentExistence students;
 
-    public ExerciseService(ExerciseRepository exercises, StudentRepository students) {
+    public ExerciseService(ExerciseRepository exercises, StudentExistence students) {
         this.exercises = exercises;
         this.students = students;
     }
